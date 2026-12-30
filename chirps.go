@@ -1,0 +1,158 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/bokonist/chirpy/internal/database"
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
+)
+
+type ChirpResp struct {
+	ID        uuid.UUID `json:"id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	UserID    uuid.UUID `json:"user_id"`
+}
+
+func (cfg *apiConfig) handleGetChirps(w http.ResponseWriter, req *http.Request) {
+	chirpIDstring := req.PathValue("chirpID")
+	responseBytes := []byte{}
+
+	if chirpIDstring != "" {
+		chirpID, err := uuid.Parse(req.PathValue("chirpID"))
+		if err != nil {
+			http.Error(w, "Invalid chirp ID", http.StatusBadRequest)
+			return
+		}
+		chirpsDBResp, err := cfg.db.GetChirp(req.Context(), chirpID)
+
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "Chirp not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+			log.Printf("operation failed: %v\n", err)
+			return
+		}
+
+		response := ChirpResp{
+			ID:        chirpsDBResp.ID,
+			Body:      chirpsDBResp.Body,
+			CreatedAt: chirpsDBResp.CreatedAt,
+			UpdatedAt: chirpsDBResp.UpdatedAt,
+			UserID:    chirpsDBResp.UserID,
+		}
+
+		responseBytes, _ = json.Marshal(response)
+	} else {
+		chirpsDBResp, err := cfg.db.GetChirps(req.Context())
+		if err != nil {
+			http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+			log.Printf("operation failed: %v\n", err)
+			return
+		}
+
+		response := make([]ChirpResp, len(chirpsDBResp))
+		for i, chirp := range chirpsDBResp {
+			response[i] = ChirpResp{
+				ID:        chirp.ID,
+				Body:      chirp.Body,
+				CreatedAt: chirp.CreatedAt,
+				UpdatedAt: chirp.UpdatedAt,
+				UserID:    chirp.UserID,
+			}
+		}
+
+		responseBytes, _ = json.Marshal(response)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, err := w.Write(responseBytes)
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+	}
+}
+func (cfg *apiConfig) handleCreateChirp(w http.ResponseWriter, req *http.Request) {
+	type ChirpReq struct {
+		Body   string    `json:"body"`
+		UserID uuid.UUID `json:"user_id"`
+	}
+
+	decoder := json.NewDecoder(req.Body)
+	var data ChirpReq
+	err := decoder.Decode(&data)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, err = w.Write([]byte(`{"error": "Something went wrong"}`))
+		if err != nil {
+			log.Printf("operation failed: %v\n", err)
+		}
+		return
+	} else {
+		if len(data.Body) > 140 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, err = w.Write([]byte(`{"error": "Chirp is too long"}`))
+			if err != nil {
+				log.Printf("operation failed: %v\n", err)
+			}
+			return
+		}
+	}
+
+	profaneList := map[string]struct{}{
+		"kerfuffle": {},
+		"sharbert":  {},
+		"fornax":    {},
+	}
+	words := strings.Fields(data.Body)
+	clean := data.Body
+	for _, word := range words {
+		if _, ok := profaneList[strings.ToLower(word)]; ok {
+			clean = strings.ReplaceAll(clean, word, "****")
+		}
+	}
+	// fmt.Printf("\nvar: %+v\n", clean)
+	// cleanResponse := fmt.Sprintf(`{"cleaned_body": "%v"}`, clean)
+	w.Header().Set("Content-Type", "application/json")
+	chirpInfo := database.CreateChirpParams{
+		Body:   clean,
+		UserID: data.UserID,
+	}
+	chirpResponse, err := cfg.db.CreateChirp(req.Context(), chirpInfo)
+	chirpResponseJSON := ChirpResp{
+		ID:        chirpResponse.ID,
+		Body:      chirpResponse.Body,
+		CreatedAt: chirpResponse.CreatedAt,
+		UpdatedAt: chirpResponse.UpdatedAt,
+		UserID:    chirpResponse.UserID,
+	}
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		return
+	}
+	chirpResponseBytes, err := json.Marshal(chirpResponseJSON)
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	_, err = w.Write(chirpResponseBytes)
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+	}
+
+}
