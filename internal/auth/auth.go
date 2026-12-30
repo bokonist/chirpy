@@ -29,7 +29,7 @@ func CheckPasswordHash(password, hash string) (bool, error) {
 func GetBearerToken(headers http.Header) (string, error) {
 	parts := strings.Fields(headers.Get("Authorization"))
 	if len(parts) != 2 || parts[0] != "Bearer" || len(parts[1]) <= 0 {
-		return "", errors.New("invalid authorization header")
+		return "", errors.New("invalid authorization header/no bearer token")
 	}
 	return parts[1], nil
 }

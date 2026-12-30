@@ -26,6 +26,7 @@ type UserResponse struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	Email     string    `json:"email"`
+	Token     string    `json:"token"`
 }
 
 func (cfg *apiConfig) handleReset(w http.ResponseWriter, req *http.Request) {
@@ -92,11 +93,23 @@ func (cfg *apiConfig) handleLogin(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "Incorrect email or password", http.StatusUnauthorized)
 		return
 	}
+
+	expirationInSecs := data.ExpiresInSec
+	if expirationInSecs > 3600 || expirationInSecs == 0 {
+		expirationInSecs = 3600
+	}
+	tokenString, err := auth.MakeJWT(userInfo.ID, cfg.secret, time.Second*time.Duration(expirationInSecs))
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		return
+	}
 	userResponse := UserResponse{
 		ID:        userInfo.ID,
 		CreatedAt: userInfo.CreatedAt,
 		UpdatedAt: userInfo.UpdatedAt,
 		Email:     userInfo.Email,
+		Token:     tokenString,
 	}
 
 	response, err := json.Marshal(userResponse)

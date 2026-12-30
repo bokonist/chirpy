@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bokonist/chirpy/internal/auth"
 	"github.com/bokonist/chirpy/internal/database"
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
@@ -20,6 +21,10 @@ type ChirpResp struct {
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 	UserID    uuid.UUID `json:"user_id"`
+}
+type ChirpReq struct {
+	Body   string    `json:"body"`
+	UserID uuid.UUID `json:"user_id"`
 }
 
 func (cfg *apiConfig) handleGetChirps(w http.ResponseWriter, req *http.Request) {
@@ -83,30 +88,32 @@ func (cfg *apiConfig) handleGetChirps(w http.ResponseWriter, req *http.Request) 
 	}
 }
 func (cfg *apiConfig) handleCreateChirp(w http.ResponseWriter, req *http.Request) {
-	type ChirpReq struct {
-		Body   string    `json:"body"`
-		UserID uuid.UUID `json:"user_id"`
+
+	token, err := auth.GetBearerToken(req.Header)
+	if err != nil {
+		http.Error(w, `{"error": "Unauthorized"}`, http.StatusUnauthorized)
+		log.Printf("operation failed: %v\n", err)
+
+		return
+	}
+	UserID, err := auth.ValidateJWT(token, cfg.secret)
+	if err != nil {
+
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusUnauthorized)
+		return
 	}
 
 	decoder := json.NewDecoder(req.Body)
 	var data ChirpReq
-	err := decoder.Decode(&data)
+	err = decoder.Decode(&data)
 	if err != nil {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_, err = w.Write([]byte(`{"error": "Something went wrong"}`))
-		if err != nil {
-			log.Printf("operation failed: %v\n", err)
-		}
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusBadRequest)
 		return
 	} else {
 		if len(data.Body) > 140 {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, err = w.Write([]byte(`{"error": "Chirp is too long"}`))
-			if err != nil {
-				log.Printf("operation failed: %v\n", err)
-			}
+			log.Printf("operation failed: chirp too long %v\n", err)
+			http.Error(w, `{"error": "Something went wrong"}`, http.StatusBadRequest)
 			return
 		}
 	}
@@ -128,20 +135,20 @@ func (cfg *apiConfig) handleCreateChirp(w http.ResponseWriter, req *http.Request
 	w.Header().Set("Content-Type", "application/json")
 	chirpInfo := database.CreateChirpParams{
 		Body:   clean,
-		UserID: data.UserID,
+		UserID: UserID,
 	}
 	chirpResponse, err := cfg.db.CreateChirp(req.Context(), chirpInfo)
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		return
+	}
 	chirpResponseJSON := ChirpResp{
 		ID:        chirpResponse.ID,
 		Body:      chirpResponse.Body,
 		CreatedAt: chirpResponse.CreatedAt,
 		UpdatedAt: chirpResponse.UpdatedAt,
-		UserID:    chirpResponse.UserID,
-	}
-	if err != nil {
-		log.Printf("operation failed: %v\n", err)
-		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
-		return
+		UserID:    UserID,
 	}
 	chirpResponseBytes, err := json.Marshal(chirpResponseJSON)
 	if err != nil {
