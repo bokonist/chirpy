@@ -1,0 +1,8 @@
+.env
+tmp/
+
+# Binaries
+*.exe
+*.out
+*.test
+/chirpy
