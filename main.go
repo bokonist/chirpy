@@ -91,6 +91,7 @@ func main() {
 
 	mux.Handle("GET /api/chirps", http.HandlerFunc(cfg.handleGetChirps))
 	mux.Handle("GET /api/chirps/{chirpID}", http.HandlerFunc(cfg.handleGetChirps))
+	mux.Handle("DELETE /api/chirps/{chirpID}", http.HandlerFunc(cfg.handleDeleteChirps))
 	mux.Handle("POST /api/chirps", http.HandlerFunc(cfg.handleCreateChirp))
 
 	mux.Handle("POST /api/login", http.HandlerFunc(cfg.handleLogin))
@@ -98,6 +99,8 @@ func main() {
 	mux.Handle("PUT /api/users", http.HandlerFunc(cfg.handleUpdateUser))
 	mux.Handle("POST /api/refresh", http.HandlerFunc(cfg.handleRefreshToken))
 	mux.Handle("POST /api/revoke", http.HandlerFunc(cfg.handleRevokeToken))
+
+	mux.Handle("POST /api/polka/webhooks", http.HandlerFunc(cfg.handlePolkaPayment))
 
 	mux.HandleFunc("GET /api/healthz", handleHealth)
 

@@ -28,9 +28,17 @@ type UserResponse struct {
 	Email        string    `json:"email"`
 	Token        string    `json:"token"`
 	RefreshToken string    `json:"refresh_token"`
+	IsChirpyRed  bool      `json:"is_chirpy_red"`
 }
 type RefreshTokenResp struct {
 	Token string `json:"token"`
+}
+
+type UpgradeReq struct {
+	Event string `json:"event"`
+	Data  struct {
+		UserID string `json:"user_id"`
+	} `json:"data"`
 }
 
 func (cfg *apiConfig) handleRevokeToken(w http.ResponseWriter, req *http.Request) {
@@ -192,6 +200,7 @@ func (cfg *apiConfig) handleLogin(w http.ResponseWriter, req *http.Request) {
 		Email:        userInfo.Email,
 		Token:        tokenString,
 		RefreshToken: refreshTokenInfo.Token,
+		IsChirpyRed:  userInfo.IsChirpyRed,
 	}
 
 	response, err := json.Marshal(userResponse)
@@ -211,20 +220,58 @@ func (cfg *apiConfig) handleLogin(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-/*
-		Add a PUT /api/users endpoint so that users can update their own (but not others') email and password. It requires:
+func (cfg *apiConfig) handlePolkaPayment(w http.ResponseWriter, req *http.Request) {
+	apiKey, err := auth.GetAPIKey(req.Header)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusUnauthorized)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+	if apiKey != os.Getenv("POLKA_KEY") {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	decoder := json.NewDecoder(req.Body)
+	var polkaEvent UpgradeReq
+	err = decoder.Decode(&polkaEvent)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusBadRequest)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+	if polkaEvent.Event != "user.upgraded" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	} else {
+		userUUID, err := uuid.Parse(polkaEvent.Data.UserID)
+		if err != nil {
+			http.Error(w, `{"error": "Something went wrong"}`, http.StatusBadRequest)
+			log.Printf("operation failed: %v\n", err)
+			return
+		}
+		_, err = cfg.db.UpgradeUserToRed(req.Context(), userUUID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				// No rows found
+				http.Error(w, "user not found", http.StatusNotFound)
+				return
+			}
+			http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+			log.Printf("operation failed: %v\n", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 
-	    An access token in the header
-
-	    A new password and email in the request body
-
-Hash the password, then update the hashed password and the email for the authenticated user in the database. Respond with a 200 if everything is successful and the newly updated User resource (omitting the password, of course).
-
-If the access token is malformed or missing, respond with a 401 status code.
-*/
-
+}
 func (cfg *apiConfig) handleUpdateUser(w http.ResponseWriter, req *http.Request) {
 	bearerToken, err := auth.GetBearerToken(req.Header)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusUnauthorized)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+	userID, err := auth.ValidateJWT(bearerToken, cfg.secret)
 	if err != nil {
 		http.Error(w, `{"error": "Something went wrong"}`, http.StatusUnauthorized)
 		log.Printf("operation failed: %v\n", err)
@@ -244,6 +291,42 @@ func (cfg *apiConfig) handleUpdateUser(w http.ResponseWriter, req *http.Request)
 	if err != nil {
 		log.Printf("operation failed: %v\n", err)
 		http.Error(w, `{"error": "Could not create user"}`, http.StatusInternalServerError)
+		return
+	}
+
+	updateUserParams := database.UpdateUserParams{
+		ID:             userID,
+		Email:          data.Email,
+		HashedPassword: hashedPassword,
+	}
+
+	updatedUserInfo, err := cfg.db.UpdateUser(req.Context(), updateUserParams)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+
+	userResponse := UserResponse{
+		ID:          updatedUserInfo.ID,
+		CreatedAt:   updatedUserInfo.CreatedAt,
+		UpdatedAt:   updatedUserInfo.UpdatedAt,
+		Email:       updatedUserInfo.Email,
+		IsChirpyRed: updatedUserInfo.IsChirpyRed,
+	}
+
+	response, err := json.Marshal(userResponse)
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, err = w.Write(response)
+	if err != nil {
+		log.Printf("operation failed: %v\n", err)
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
 		return
 	}
 }
@@ -275,10 +358,11 @@ func (cfg *apiConfig) handleCreateUser(w http.ResponseWriter, req *http.Request)
 		return
 	}
 	userResponse := UserResponse{
-		ID:        userInfo.ID,
-		CreatedAt: userInfo.CreatedAt,
-		UpdatedAt: userInfo.UpdatedAt,
-		Email:     userInfo.Email,
+		ID:          userInfo.ID,
+		CreatedAt:   userInfo.CreatedAt,
+		UpdatedAt:   userInfo.UpdatedAt,
+		Email:       userInfo.Email,
+		IsChirpyRed: userInfo.IsChirpyRed,
 	}
 
 	response, err := json.Marshal(userResponse)

@@ -41,6 +41,13 @@ func GetBearerToken(headers http.Header) (string, error) {
 	}
 	return parts[1], nil
 }
+func GetAPIKey(headers http.Header) (string, error) {
+	parts := strings.Fields(headers.Get("Authorization"))
+	if len(parts) != 2 || parts[0] != "ApiKey" || len(parts[1]) <= 0 {
+		return "", errors.New("invalid authorization header/no api key")
+	}
+	return parts[1], nil
+}
 func MakeJWT(userID uuid.UUID, tokenSecret string, expiresIn time.Duration) (string, error) {
 	claims := jwt.RegisteredClaims{
 		Issuer:    "chirpy-access",

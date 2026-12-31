@@ -27,6 +27,60 @@ type ChirpReq struct {
 	UserID uuid.UUID `json:"user_id"`
 }
 
+func (cfg *apiConfig) handleDeleteChirps(w http.ResponseWriter, req *http.Request) {
+	bearerToken, err := auth.GetBearerToken(req.Header)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusUnauthorized)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+	userID, err := auth.ValidateJWT(bearerToken, cfg.secret)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusUnauthorized)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+
+	chirpID := req.PathValue("chirpID")
+	chirpUUID, err := uuid.Parse(chirpID)
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusBadRequest)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+	chirpInfo, err := cfg.db.GetChirp(req.Context(), chirpUUID)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, `{"error": "chirp not found"}`, http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		return
+	}
+
+	if chirpInfo.UserID != userID {
+
+		http.Error(w, `{"error": "chirp does not belong to user"}`, http.StatusForbidden)
+		return
+	}
+
+	deleteChirpParams := database.DeleteChirpParams{
+		ID:     chirpUUID,
+		UserID: userID,
+	}
+	err = cfg.db.DeleteChirp(req.Context(), deleteChirpParams)
+
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "Chirp not found/already deleted", http.StatusNotFound)
+		return
+	} else if err != nil {
+		http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+		log.Printf("operation failed: %v\n", err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
 func (cfg *apiConfig) handleGetChirps(w http.ResponseWriter, req *http.Request) {
 	chirpIDstring := req.PathValue("chirpID")
 	responseBytes := []byte{}
