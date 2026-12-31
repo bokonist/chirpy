@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -83,9 +84,43 @@ func (cfg *apiConfig) handleDeleteChirps(w http.ResponseWriter, req *http.Reques
 }
 func (cfg *apiConfig) handleGetChirps(w http.ResponseWriter, req *http.Request) {
 	chirpIDstring := req.PathValue("chirpID")
+	author_id := req.URL.Query().Get("author_id")
+	sortPref := req.URL.Query().Get("sort")
 	responseBytes := []byte{}
+	if author_id != "" {
 
-	if chirpIDstring != "" {
+		userID, err := uuid.Parse(author_id)
+		if err != nil {
+			http.Error(w, "Invalid user ID", http.StatusBadRequest)
+			return
+		}
+
+		chirpsDBResp, err := cfg.db.GetChirpsById(req.Context(), userID)
+		if err != nil {
+			http.Error(w, `{"error": "Something went wrong"}`, http.StatusInternalServerError)
+			log.Printf("operation failed: %v\n", err)
+			return
+		}
+
+		response := make([]ChirpResp, len(chirpsDBResp))
+		for i, chirp := range chirpsDBResp {
+			response[i] = ChirpResp{
+				ID:        chirp.ID,
+				Body:      chirp.Body,
+				CreatedAt: chirp.CreatedAt,
+				UpdatedAt: chirp.UpdatedAt,
+				UserID:    chirp.UserID,
+			}
+		}
+		sort.Slice(response, func(i, j int) bool {
+			if sortPref == "asc" {
+				return response[i].CreatedAt.Before(response[j].CreatedAt)
+			}
+			return response[i].CreatedAt.After(response[j].CreatedAt)
+		})
+
+		responseBytes, _ = json.Marshal(response)
+	} else if chirpIDstring != "" {
 		chirpID, err := uuid.Parse(req.PathValue("chirpID"))
 		if err != nil {
 			http.Error(w, "Invalid chirp ID", http.StatusBadRequest)
@@ -130,7 +165,12 @@ func (cfg *apiConfig) handleGetChirps(w http.ResponseWriter, req *http.Request) 
 				UserID:    chirp.UserID,
 			}
 		}
-
+		sort.Slice(response, func(i, j int) bool {
+			if sortPref == "asc" {
+				return response[i].CreatedAt.Before(response[j].CreatedAt)
+			}
+			return response[i].CreatedAt.After(response[j].CreatedAt)
+		})
 		responseBytes, _ = json.Marshal(response)
 	}
 
