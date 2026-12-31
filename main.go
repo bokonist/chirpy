@@ -95,6 +95,9 @@ func main() {
 
 	mux.Handle("POST /api/login", http.HandlerFunc(cfg.handleLogin))
 	mux.Handle("POST /api/users", http.HandlerFunc(cfg.handleCreateUser))
+	mux.Handle("PUT /api/users", http.HandlerFunc(cfg.handleUpdateUser))
+	mux.Handle("POST /api/refresh", http.HandlerFunc(cfg.handleRefreshToken))
+	mux.Handle("POST /api/revoke", http.HandlerFunc(cfg.handleRevokeToken))
 
 	mux.HandleFunc("GET /api/healthz", handleHealth)
 
