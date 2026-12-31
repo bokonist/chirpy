@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -25,6 +27,12 @@ func CheckPasswordHash(password, hash string) (bool, error) {
 	} else {
 		return false, err
 	}
+}
+
+func MakeRefreshToken() string {
+	randomBytes := make([]byte, 32)
+	rand.Read(randomBytes)
+	return hex.EncodeToString(randomBytes)
 }
 func GetBearerToken(headers http.Header) (string, error) {
 	parts := strings.Fields(headers.Get("Authorization"))
